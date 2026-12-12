@@ -2,7 +2,7 @@
 
 [![函数总数](https://img.shields.io/badge/函数-414-4285F4)](https://github.com/BBB25233/XLFuncs/releases)
 [![分类](https://img.shields.io/badge/分类-12-34A853)](https://github.com/BBB25233/XLFuncs/releases)
-[![版本](https://img.shields.io/badge/版本-v1.7-FBBC04)](https://github.com/BBB25233/XLFuncs/releases)
+[![版本](https://img.shields.io/badge/版本-v1.8-FBBC04)](https://github.com/BBB25233/XLFuncs/releases)
 [![网页端](https://img.shields.io/badge/网页端-单文件离线-9AA0A6)](https://github.com/BBB25233/XLFuncs/releases)
 [![安卓端](https://img.shields.io/badge/安卓端-Capacitor%206-3DDC84)](https://github.com/BBB25233/XLFuncs/releases)
 [![构建](https://img.shields.io/badge/构建-CI%20自动发布-9AA0A6)](https://github.com/BBB25233/XLFuncs/actions)
@@ -30,6 +30,19 @@
 - **单文件离线（网页端）**：交付物是一个独立的 `index-v1.html`，**双击即可打开**，无需联网、无需安装。
 - **原生 App 体验（安卓端）**：返回键逐级回退、侧滑抽屉导航、字号可调、应用图标。
 - **零外部依赖**：页面不引用任何外部网络资源。
+
+---
+
+## 🆕 v1.8 更新
+
+- **公式解释器：错误识别更准**，这一版专门修「该拦的没拦、不该报的报了」：
+  - **8 个错误值**（`#REF!` `#DIV/0!` `#VALUE!` `#NAME?` `#NUM!` `#N/A` `#NULL!` `#GETTING_DATA`）不再被当成"非法字符"，会按错误值解释并提示成因（如「引用已失效」「除数为 0」）。
+  - **引用越界**：`=A1048577`、`=A0` 会明确指出行号超范围；`=XFD1048576` 仍判为合法右下角。
+  - **名称写法**：`=1abc`、`=单价 数量` 这类不合法写法会报错；合法但未知的名称只提示、不阻断。
+  - **全角/中文标点**：仍然只警告（中文输入法容易打出来），但每条警告都带「一键换成半角」，不用手动改。
+  - 用 XLParser 的语法清单补了 **34 条对照用例**，覆盖跨表、3D、外部工作簿、结构化引用、数组常量、定义名称等。
+- 诊断码 28 → **32**（新增 `E401` 引用越界、`E402` 名称不合法、`W415` 引用错误值、`W416` 疑似越界引用）。
+- 测试 431 → **497**。
 
 ---
 
@@ -251,7 +264,7 @@ data/     数据层：414 条目录、12 个分类包、样板内容、三张样
 ## 👤 作者与版本
 
 - **作者 ID**：`BBB25`
-- **版本**：第一版 `v1.7` · 414 函数 + 271 条宏 / 12 分类 · 含公式解释器
+- **版本**：第一版 `v1.8` · 414 函数 + 271 条宏 / 12 分类 · 含公式解释器
 - **形态**：网页单文件（`index-v1.html`）+ 安卓 App（Capacitor 6）
 - **范围**：完整框架 + 全部函数的完整内容，均为「内容完整、可在线试算」的函数，无需等待后续补齐。
 

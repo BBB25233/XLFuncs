@@ -1,7 +1,7 @@
 {
   "name": "excel-function-guide",
   "private": true,
-  "version": "1.7.0",
+  "version": "1.8.0",
   "type": "module",
   "description": "Excel 函数速查网页：收录 414 个 Excel 函数与 271 条 VBA / JSA 宏写法（含概念、语句、配方、对象成员与错误码），中文助记名 + 英文对照，在线试算与一键复制",
   "license": "GPL-3.0-only",

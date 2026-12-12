@@ -189,6 +189,10 @@ export function explainParsed(ast: AstNode, entries: EntryMap, formula: string):
       return { kind: 'literal', text: node.value ? 'TRUE' : 'FALSE' };
     }
 
+    if (node.kind === 'errorValue') {
+      return { kind: 'literal', text: node.text };
+    }
+
     if (node.kind === 'array') {
       node.rows.forEach((row) => row.forEach(walk));
       return { kind: 'literal', text: '{…}' };

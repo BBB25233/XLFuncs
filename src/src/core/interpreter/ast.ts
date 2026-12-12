@@ -39,12 +39,26 @@ export interface RefParts {
   spill?: boolean;
   /** @A1 隐式交集 */
   implicit?: boolean;
+  /** 行列越界：Excel 最大 XFD1048576；越界时仍保留原文，供诊断说明 */
+  invalid?: 'column' | 'row';
 }
+
+/** Excel 的 8 个错误值字面量；与溢出运算符 A1# 的 # 是两回事 */
+export type ErrorValueCode =
+  | 'NULL'
+  | 'DIV0'
+  | 'VALUE'
+  | 'REF'
+  | 'NAME'
+  | 'NUM'
+  | 'NA'
+  | 'GETTING_DATA';
 
 export type AstNode =
   | ({ kind: 'number'; value: number } & SourceRange)
   | ({ kind: 'string'; value: string } & SourceRange)
   | ({ kind: 'boolean'; value: boolean } & SourceRange)
+  | ({ kind: 'errorValue'; code: ErrorValueCode; text: string } & SourceRange)
   | ({ kind: 'reference'; text: string; parts?: RefParts } & SourceRange)
   | ({ kind: 'name'; text: string } & SourceRange)
   | ({ kind: 'array'; rows: AstNode[][] } & SourceRange)
@@ -61,6 +75,7 @@ export type TokenType =
   | 'string'
   | 'reference'
   | 'name'
+  | 'errorValue'
   | 'operator'
   | 'leftParen'
   | 'rightParen'

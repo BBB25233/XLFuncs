@@ -240,3 +240,78 @@ describe('解释器验收矩阵：analyzeFormula 全链路', () => {
     expect(codes).not.toContain('E102');
   });
 });
+
+/**
+ * T5：按 XLParser 1.7.5（MPL-2.0）的语法条目清单补的对照用例。
+ * 只借「Excel 语法有哪些条目」这一事实，不复制其代码；条目来自 ExcelFormulaGrammar.cs 的规则表。
+ */
+describe('XLParser 语法清单对照（T5）', () => {
+  type Level = 'none' | 'warning' | 'error';
+
+  const MATRIX: Array<{ label: string; formula: string; level: Level }> = [
+    { label: '跨表单格', formula: '=Sheet1!A1', level: 'none' },
+    { label: '带空格表名', formula: "='My Sheet'!A1", level: 'none' },
+    { label: '外部工作簿', formula: '=[Book1.xlsx]Sheet1!A1', level: 'none' },
+    { label: '外部工作簿 + 带引号表名', formula: "='[Book1.xlsx]Sheet1'!A1", level: 'none' },
+    { label: '数字文件名', formula: '=[1]Sheet1!A1', level: 'none' },
+    { label: '3D 引用未加引号', formula: '=SUM(Sheet1:Sheet3!A1)', level: 'none' },
+    { label: '3D 引用加引号', formula: "=SUM('Sheet1:Sheet3'!A1)", level: 'none' },
+    { label: '跨表区域', formula: '=Sheet1!A1:B2', level: 'none' },
+    { label: '整列引用', formula: '=SUM(A:A)', level: 'none' },
+    { label: '绝对整列引用', formula: '=SUM($A:$B)', level: 'none' },
+    { label: '整行引用', formula: '=SUM(1:1)', level: 'none' },
+    { label: '绝对单元格', formula: '=$A$1', level: 'none' },
+    { label: '数组常量', formula: '={1,2;3,4}', level: 'none' },
+    { label: '文本里的转义双引号', formula: '="他说""好"""', level: 'none' },
+    { label: '布尔字面量', formula: '=TRUE', level: 'none' },
+    { label: '一元负号', formula: '=-A1', level: 'none' },
+    { label: '百分号后缀运算符', formula: '=A1%', level: 'none' },
+    { label: '幂运算', formula: '=2^3', level: 'none' },
+    { label: '比较运算与文本', formula: '=IF(A1>0,"正",-1)', level: 'none' },
+    { label: '结构化引用：列', formula: '=SUM(表1[金额])', level: 'warning' },
+    { label: '结构化引用：#All', formula: '=SUM(表1[[#All],[金额]])', level: 'warning' },
+    {
+      label: '结构化引用：多个特殊项',
+      formula: '=SUM(表1[[#Headers],[#Data],[金额]])',
+      level: 'warning',
+    },
+    { label: '结构化引用：@ 当前行', formula: '=表1[@金额]', level: 'warning' },
+    { label: '结构化引用：#This Row', formula: '=表1[[#This Row],[金额]]', level: 'warning' },
+    { label: '错误值字面量', formula: '=#N/A', level: 'warning' },
+    { label: '错误值参与运算', formula: '=A1+#REF!', level: 'warning' },
+    { label: '定义名称', formula: '=rate*2', level: 'warning' },
+    { label: '保留名 _xlnm', formula: '=_xlnm.Print_Area', level: 'warning' },
+    { label: '省略参数', formula: '=SUM(1,,3)', level: 'warning' },
+    { label: '溢出引用', formula: '=A1#', level: 'warning' },
+    { label: '区间运算符连用（Excel 也报错）', formula: '=SUM(A1:B2:C3)', level: 'error' },
+  ];
+
+  async function maxLevel(formula: string): Promise<Level> {
+    const outcome = await analyzeFormula(formula);
+    if (outcome.diagnostics.some((item) => item.severity === 'error')) {
+      return 'error';
+    }
+    return outcome.diagnostics.length > 0 ? 'warning' : 'none';
+  }
+
+  it.each(MATRIX)('$label：$formula → $level', async ({ formula, level }) => {
+    expect(parseWithDiagnostics(formula).ast).not.toBeNull();
+    expect(await maxLevel(formula)).toBe(level);
+  });
+
+  // 已知差距：XLParser 语法里有、我们暂不支持。按当前实际行为记录，不改期望凑绿。
+  it('已知差距：数组公式 {=…} 被入口校验拦下（E001）', async () => {
+    expect(await maxLevel('{=SUM(A1:A3)}')).toBe('error');
+    const codes = (await analyzeFormula('{=SUM(A1:A3)}')).diagnostics.map((item) => item.code);
+    expect(codes).toContain('E001');
+  });
+
+  it('已知差距：#SPILL! 尚未纳入错误值表（仍报 E102）', async () => {
+    expect(await maxLevel('=#SPILL!')).toBe('error');
+    expect(parseWithDiagnostics('=#SPILL!').diagnostics.map((item) => item.code)).toContain('E102');
+  });
+
+  it('已知差距：跨表两端各带表名的区域（Sheet1!A1:Sheet2!B2）仍报 E102', async () => {
+    expect(await maxLevel('=SUM(Sheet1!A1:Sheet2!B2)')).toBe('error');
+  });
+});

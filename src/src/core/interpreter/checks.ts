@@ -1,9 +1,21 @@
-import type { AstNode } from './ast';
+import type { AstNode, ErrorValueCode } from './ast';
 import { createDiagnostic, sortDiagnostics, type Diagnostic, type DiagnosticFix } from './diagnostics';
 import type { EntryMap } from './model';
 import { suggestFunctionName } from './suggest';
 
 type CallNode = Extract<AstNode, { kind: 'call' }>;
+
+/** 错误值的成因，用于把 W415 说成人话 */
+const ERROR_VALUE_CAUSE: Record<ErrorValueCode, string> = {
+  NULL: '引用的两个区域没有交集',
+  DIV0: '除数为 0',
+  VALUE: '参数类型不匹配',
+  REF: '来源单元格或区域已失效',
+  NAME: '名称或函数名不存在',
+  NUM: '数值超出可表示范围',
+  NA: '找不到匹配值',
+  GETTING_DATA: '外部数据还没取回来',
+};
 
 export interface SemanticCheckOptions {
   /** 目录里全部函数名（大写），用于区分「不存在」与「存在但没加载到释义」 */
@@ -15,6 +27,9 @@ export interface SemanticCheckOptions {
 }
 
 const WHOLE_COLUMN = /^\$?[A-Z]{1,3}:\$?[A-Z]{1,3}$/;
+
+/** 四个以上列字母 + 行号：像引用，但列号已超出 Excel 上限，只能按名称处理 */
+const LOOKS_LIKE_OVERFLOW_REF = /^[A-Za-z]{4,}\d+$/;
 
 /**
  * 语义检查：只看函数调用是否说得通，不计算、不联网。
@@ -123,10 +138,49 @@ export function checkSemantics(ast: AstNode, options: SemanticCheckOptions): Dia
 
   const visit = (node: AstNode): void => {
     switch (node.kind) {
+      case 'errorValue':
+        diagnostics.push(
+          createDiagnostic('W415', {
+            start: node.start,
+            end: node.end,
+            message: `公式引用了错误值 ${node.text}（${ERROR_VALUE_CAUSE[node.code]}），整条公式的结果也会是这个错误`,
+          }),
+        );
+        break;
       case 'call':
         checkCall(node);
         node.args.forEach(visit);
         break;
+      case 'name': {
+        const start = node.start;
+        const end = node.end;
+        if (/^[0-9]/.test(node.text)) {
+          diagnostics.push(
+            createDiagnostic('E402', {
+              start,
+              end,
+              message: `名称不能以数字开头：「${node.text}」`,
+            }),
+          );
+        } else if (node.text.length > 255) {
+          diagnostics.push(
+            createDiagnostic('E402', {
+              start,
+              end,
+              message: `名称最长 255 个字符，这里是 ${node.text.length} 个`,
+            }),
+          );
+        } else if (LOOKS_LIKE_OVERFLOW_REF.test(node.text)) {
+          diagnostics.push(
+            createDiagnostic('W416', {
+              start,
+              end,
+              message: `「${node.text}」看起来像引用，但列号超出 Excel 上限（最大 XFD），已按名称处理`,
+            }),
+          );
+        }
+        break;
+      }
       case 'binary':
         visit(node.left);
         visit(node.right);
@@ -141,6 +195,16 @@ export function checkSemantics(ast: AstNode, options: SemanticCheckOptions): Dia
         node.items.forEach(visit);
         break;
       case 'intersection':
+        // Excel 的名称里不能有空格；两个名称仅以空白相邻，多半是把一个名称写成了两个词
+        if (node.left.kind === 'name' && node.right.kind === 'name') {
+          diagnostics.push(
+            createDiagnostic('E402', {
+              start: node.start,
+              end: node.end,
+              message: `名称里不能有空格：「${node.left.text} ${node.right.text}」`,
+            }),
+          );
+        }
         visit(node.left);
         visit(node.right);
         break;

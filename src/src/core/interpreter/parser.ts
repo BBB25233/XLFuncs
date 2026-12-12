@@ -1,7 +1,7 @@
 import type { AstNode, BinaryOperator, Token, UnaryOperator } from './ast';
 import { createDiagnostic, sortDiagnostics, type Diagnostic, type DiagnosticFix } from './diagnostics';
 import { FormulaParseError } from './errors';
-import { scanTokens } from './lexer';
+import { errorValueOf, scanTokens } from './lexer';
 import { parseReference } from './refs';
 
 /** 运算符优先级：数字越大结合越紧 */
@@ -170,7 +170,7 @@ export function parseWithDiagnostics(source: string): ParseResult {
       createDiagnostic('W405', {
         start: 0,
         end: 1,
-        message: '全角符号「＝」，Excel 中会报错',
+        message: '这里用了全角符号「＝」，Excel 不接受；点这里换成半角「=」',
         fix: { label: '改成 =', start: 0, end: 1, text: '=' },
       }),
     );
@@ -387,6 +387,18 @@ export function parseWithDiagnostics(source: string): ParseResult {
     }
 
     if (token.type === 'number') {
+      // 「1abc」这类数字开头的名称：Excel 会按 #NAME? 处理，这里合并成一个名称节点，
+      // 交给语义层统一判「名称写法不合法」。
+      const adjacent = peek();
+      if (adjacent !== undefined && adjacent.type === 'name' && adjacent.start === token.end) {
+        advance();
+        return {
+          kind: 'name',
+          text: `${token.text}${adjacent.text}`.toUpperCase(),
+          start: token.start,
+          end: adjacent.end,
+        };
+      }
       const value = Number(token.text);
       // 多个小数点的诊断已由词法层给出，这里静默取 0 继续。
       return {
@@ -401,6 +413,16 @@ export function parseWithDiagnostics(source: string): ParseResult {
       return { kind: 'string', value: token.text, start: token.start, end: token.end };
     }
 
+    if (token.type === 'errorValue') {
+      return {
+        kind: 'errorValue',
+        code: errorValueOf(token.text) ?? 'REF',
+        text: token.text,
+        start: token.start,
+        end: token.end,
+      };
+    }
+
     if (token.type === 'reference') {
       const parts = parseReference(token.text);
       const node: Extract<AstNode, { kind: 'reference' }> = {
@@ -411,6 +433,18 @@ export function parseWithDiagnostics(source: string): ParseResult {
       };
       if (parts !== null) {
         node.parts = parts;
+        if (parts.invalid !== undefined) {
+          push(
+            createDiagnostic('E401', {
+              start: token.start,
+              end: token.end,
+              message:
+                parts.invalid === 'column'
+                  ? `列号超出 Excel 上限（最大 XFD，共 16384 列）：「${token.text}」`
+                  : `行号超出 Excel 范围（1–1048576）：「${token.text}」`,
+            }),
+          );
+        }
         if (parts.kind === 'structured') {
           push(
             createDiagnostic('W407', {
@@ -472,7 +506,7 @@ export function parseWithDiagnostics(source: string): ParseResult {
         createDiagnostic('W408', {
           start: token.start,
           end: token.end,
-          message: `名称引用「${token.text}」，仅解释，不参与试算`,
+          message: `名称引用「${token.text}」，仅解释，不参与试算；无法确认此名称是否存在`,
         }),
       );
       return { kind: 'name', text: upper, start: token.start, end: token.end };

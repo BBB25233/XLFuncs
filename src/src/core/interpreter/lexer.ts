@@ -1,6 +1,35 @@
-import type { Token } from './ast';
+import type { ErrorValueCode, Token } from './ast';
 import { createDiagnostic, sortDiagnostics, type Diagnostic } from './diagnostics';
 import { FormulaParseError } from './errors';
+
+/** Excel 的 8 个错误值字面量。按长度从长到短排列，保证 #NAME? 不会被 #N/A 之类抢先切开。 */
+const ERROR_VALUES: ReadonlyArray<{ text: string; code: ErrorValueCode }> = [
+  { text: '#GETTING_DATA', code: 'GETTING_DATA' },
+  { text: '#DIV/0!', code: 'DIV0' },
+  { text: '#VALUE!', code: 'VALUE' },
+  { text: '#NAME?', code: 'NAME' },
+  { text: '#NULL!', code: 'NULL' },
+  { text: '#REF!', code: 'REF' },
+  { text: '#NUM!', code: 'NUM' },
+  { text: '#N/A', code: 'NA' },
+];
+
+/** 当前位置能否匹配一个错误值（大小写不敏感，返回规范写法） */
+function matchErrorValue(start: number, source: string): { text: string; code: ErrorValueCode } | null {
+  for (const item of ERROR_VALUES) {
+    if (source.slice(start, start + item.text.length).toUpperCase() === item.text) {
+      return item;
+    }
+  }
+  return null;
+}
+
+/** 由错误值原文（任意大小写）取语义码；语法层用 */
+export function errorValueOf(text: string): ErrorValueCode | null {
+  const upper = text.toUpperCase();
+  const hit = ERROR_VALUES.find((item) => item.text === upper);
+  return hit === undefined ? null : hit.code;
+}
 
 /** 常见的全角符号 → 半角，用于给出「一键替换」建议 */
 const FULLWIDTH_ASCII: Record<string, string> = {
@@ -258,7 +287,7 @@ export function scanTokens(source: string): ScanResult {
         createDiagnostic('W405', {
           start: index,
           end: index + 1,
-          message: `全角符号「${raw}」，Excel 中会报错`,
+          message: `这里用了全角符号「${raw}」，Excel 不接受；点这里换成半角「${mapped}」`,
           fix: { label: `改成 ${mapped}`, start: index, end: index + 1, text: mapped },
         }),
       );
@@ -295,6 +324,22 @@ export function scanTokens(source: string): ScanResult {
       }
       tokens.push({ type: 'string', text: value, start, end: index });
       continue;
+    }
+
+    // 错误值字面量（#REF! 等）：必须在引用识别之后仍有独立的 # 才走到这里，
+    // A1# 的 # 已在引用分支内被吃掉。
+    if (char === '#') {
+      const errorValue = matchErrorValue(index, source);
+      if (errorValue !== null) {
+        tokens.push({
+          type: 'errorValue',
+          text: errorValue.text,
+          start,
+          end: index + errorValue.text.length,
+        });
+        index += errorValue.text.length;
+        continue;
+      }
     }
 
     if (/[0-9]/.test(char)) {

@@ -97,6 +97,8 @@ function labelOf(node: AstNode): string {
       return `"${node.value}"`;
     case 'boolean':
       return node.value ? 'TRUE' : 'FALSE';
+    case 'errorValue':
+      return node.text;
     case 'array':
       return '{数组}';
     case 'missing':

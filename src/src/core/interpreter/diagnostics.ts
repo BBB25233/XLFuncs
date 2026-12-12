@@ -51,6 +51,8 @@ export const DIAGNOSTIC_CODES = {
 
   E301: { severity: 'error', title: '没有这个函数' },
   E302: { severity: 'error', title: '必填参数缺失' },
+  E401: { severity: 'error', title: '引用超出 Excel 的行列范围' },
+  E402: { severity: 'error', title: '名称写法不合法' },
   E206: { severity: 'error', title: '数组常量的每行列数要一致' },
   E207: { severity: 'error', title: '单引号表名或字符串没有闭合' },
   E208: { severity: 'error', title: '名称或引用中间不能换行' },
@@ -67,6 +69,8 @@ export const DIAGNOSTIC_CODES = {
   W412: { severity: 'warning', title: '公式里有换行，已按空白处理' },
   W413: { severity: 'warning', title: '当前区域用分号，Excel 中文版是逗号' },
   W414: { severity: 'warning', title: '这里省略了一个参数，Excel 按空值处理' },
+  W415: { severity: 'warning', title: '公式引用了错误值' },
+  W416: { severity: 'warning', title: '看起来像引用，但超出 Excel 范围' },
 } as const satisfies Record<string, CodeMeta>;
 
 export type DiagnosticCode = keyof typeof DIAGNOSTIC_CODES;

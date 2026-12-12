@@ -4,8 +4,49 @@ const CELL_RE = /^\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?$/;
 const COLUMN_RE = /^\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}$/;
 const ROW_RE = /^\$?\d+:\$?\d+$/;
 
+/** Excel 的硬上限：16384 列（XFD）、1048576 行 */
+const MAX_COLUMN = 16384;
+const MAX_ROW = 1048576;
+
 function compactRange(text: string): string {
   return text.replace(/\s*:\s*/g, ':');
+}
+
+function stripDollar(text: string): string {
+  return text.replace(/\$/g, '');
+}
+
+/** 列字母 → 序号，A=1、XFD=16384；超出即越界 */
+function columnIndex(letters: string): number {
+  let index = 0;
+  for (const char of stripDollar(letters).toUpperCase()) {
+    index = index * 26 + (char.charCodeAt(0) - 'A'.charCodeAt(0) + 1);
+  }
+  return index;
+}
+
+function validateCell(text: string): 'column' | 'row' | null {
+  const match = stripDollar(text).match(/^([A-Za-z]{1,3})(\d+)$/);
+  if (match === null) {
+    return null;
+  }
+  if (columnIndex(match[1]) > MAX_COLUMN) {
+    return 'column';
+  }
+  const row = Number(match[2]);
+  if (row < 1 || row > MAX_ROW) {
+    return 'row';
+  }
+  return null;
+}
+
+function validateColumn(text: string): 'column' | null {
+  return columnIndex(text) > MAX_COLUMN ? 'column' : null;
+}
+
+function validateRow(text: string): 'row' | null {
+  const row = Number(stripDollar(text));
+  return row < 1 || row > MAX_ROW ? 'row' : null;
 }
 
 function structuredParts(body: string, name: string): RefParts {
@@ -144,14 +185,25 @@ export function parseReference(text: string): RefParts | null {
   }
 
   if (ROW_RE.test(body)) {
-    return { ...base, kind: 'row' };
+    const [from, to] = body.split(':');
+    const invalid = validateRow(from) ?? validateRow(to);
+    return invalid === null
+      ? { ...base, kind: 'row' }
+      : { ...base, kind: 'row', invalid };
   }
   if (COLUMN_RE.test(body)) {
-    return { ...base, kind: 'column' };
+    const [from, to] = body.split(':');
+    const invalid = validateColumn(from) ?? validateColumn(to ?? '');
+    return invalid === null
+      ? { ...base, kind: 'column' }
+      : { ...base, kind: 'column', invalid };
   }
   if (CELL_RE.test(body)) {
     const [from, to] = body.split(':');
-    return { ...base, kind: 'cell', from, to };
+    const invalid = validateCell(from) ?? (to === undefined ? null : validateCell(to));
+    return invalid === null
+      ? { ...base, kind: 'cell', from, to }
+      : { ...base, kind: 'cell', from, to, invalid };
   }
 
   return null;

@@ -122,3 +122,49 @@ describe('语义修复', () => {
     noErrors(fixed);
   });
 });
+
+describe('W405 全角标点：保留警告 + 一键修复', () => {
+  const applyAll = (source: string, fixes: DiagnosticFix[]): string =>
+    fixes.reduce((current, fix) => applyFix(current, fix), source);
+
+  const fixesOf = (source: string): DiagnosticFix[] =>
+    parseWithDiagnostics(source)
+      .diagnostics.filter((item) => item.code === 'W405')
+      .map((item) => {
+        if (item.fix === undefined) {
+          throw new Error('W405 缺少一键修复');
+        }
+        return item.fix;
+      });
+
+  it('全角括号与逗号：3 条警告，逐条修复后诊断全部消失', () => {
+    const source = '=SUM（1，2）';
+    const list = parseWithDiagnostics(source).diagnostics;
+    const warnings = list.filter((item) => item.code === 'W405');
+    expect(warnings).toHaveLength(3);
+    for (const warning of warnings) {
+      expect(warning.severity).toBe('warning');
+      expect(warning.message).toContain('Excel 不接受');
+      expect(warning.message).toContain('换成半角');
+    }
+    const fixed = applyAll(source, fixesOf(source));
+    expect(fixed).toBe('=SUM(1,2)');
+    expect(parseWithDiagnostics(fixed).diagnostics).toEqual([]);
+  });
+
+  it('中文逗号：一条警告，修复后诊断消失', () => {
+    const source = '=SUM(1,2，3)';
+    expect(fixesOf(source)).toHaveLength(1);
+    const fixed = applyAll(source, fixesOf(source));
+    expect(fixed).toBe('=SUM(1,2,3)');
+    expect(parseWithDiagnostics(fixed).diagnostics).toEqual([]);
+  });
+
+  it('全角等号：一条警告，修复后可以正常解析', () => {
+    const source = '＝SUM(A1)';
+    expect(fixesOf(source)).toHaveLength(1);
+    const fixed = applyAll(source, fixesOf(source));
+    expect(fixed).toBe('=SUM(A1)');
+    expect(parseWithDiagnostics(fixed).diagnostics).toEqual([]);
+  });
+});

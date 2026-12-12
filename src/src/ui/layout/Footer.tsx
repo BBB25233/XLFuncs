@@ -17,7 +17,7 @@ export default function Footer(): ReactElement {
           <span className="text-line">·</span>
           <span>作者 ID：BBB25</span>
         </div>
-        <p>v1.7 · 414 个函数 + 271 条宏 · 作者 ID：BBB25</p>
+        <p>v1.8 · 414 个函数 + 271 条宏 · 作者 ID：BBB25</p>
       </div>
     </footer>
   );
