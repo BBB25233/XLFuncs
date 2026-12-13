@@ -19,6 +19,11 @@ export function checkFormulaInput(source: string): Diagnostic[] {
     return [createDiagnostic('E002', { start: leading })];
   }
 
+  // 数组公式的输入形态 {= ... }：这是合法写法，交给解析层剥壳并提示 W417
+  if (trimmed.startsWith('{=') || trimmed.startsWith('{＝')) {
+    return [];
+  }
+
   // 全角等号不阻断：词法层会把它当作 = 处理，并给出 W405 警告
   if (!trimmed.startsWith('=') && !trimmed.startsWith('＝')) {
     return [

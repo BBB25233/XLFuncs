@@ -2,13 +2,24 @@ import type { ErrorValueCode, Token } from './ast';
 import { createDiagnostic, sortDiagnostics, type Diagnostic } from './diagnostics';
 import { FormulaParseError } from './errors';
 
-/** Excel 的 8 个错误值字面量。按长度从长到短排列，保证 #NAME? 不会被 #N/A 之类抢先切开。 */
+/**
+ * Excel 的错误值字面量。按长度从长到短排列，保证 #NAME? 不会被 #N/A 之类抢先切开。
+ * 前 8 个是经典错误值，后 8 个来自 Excel 365/2021 的动态数组与联机数据。
+ */
 const ERROR_VALUES: ReadonlyArray<{ text: string; code: ErrorValueCode }> = [
   { text: '#GETTING_DATA', code: 'GETTING_DATA' },
+  { text: '#BLOCKED!', code: 'BLOCKED' },
+  { text: '#CONNECT!', code: 'CONNECT' },
+  { text: '#UNKNOWN!', code: 'UNKNOWN' },
+  { text: '#PYTHON!', code: 'PYTHON' },
   { text: '#DIV/0!', code: 'DIV0' },
   { text: '#VALUE!', code: 'VALUE' },
+  { text: '#SPILL!', code: 'SPILL' },
+  { text: '#FIELD!', code: 'FIELD' },
   { text: '#NAME?', code: 'NAME' },
   { text: '#NULL!', code: 'NULL' },
+  { text: '#CALC!', code: 'CALC' },
+  { text: '#BUSY!', code: 'BUSY' },
   { text: '#REF!', code: 'REF' },
   { text: '#NUM!', code: 'NUM' },
   { text: '#N/A', code: 'NA' },
@@ -93,6 +104,78 @@ function matchBody(source: string, start: number): number | null {
   return null;
 }
 
+/**
+ * 引用后面继续跟「:段」时把整条链吃下来（A1:B2:C3、A1:Sheet2!B2），
+ * 交给 refs.ts 判「连用」或「右端带表名」。返回新的结束位置。
+ */
+function extendChain(source: string, end: number): number {
+  let cursor = end;
+  for (;;) {
+    if (source[cursor] !== ':') {
+      return cursor;
+    }
+    const body = matchBody(source, cursor + 1);
+    if (body !== null) {
+      cursor = body;
+      continue;
+    }
+    const wordEnd = readWord(source, cursor + 1);
+    if (wordEnd > cursor + 1 && source[wordEnd] === '!') {
+      const tail = matchBody(source, wordEnd + 1);
+      if (tail !== null) {
+        cursor = tail;
+        continue;
+      }
+    }
+    // 右端是带引号的表名：A1:'My Other'!B2
+    if (source[cursor + 1] === "'") {
+      let quoteEnd = cursor + 2;
+      let closed = false;
+      while (quoteEnd < source.length) {
+        if (source[quoteEnd] === "'") {
+          if (source[quoteEnd + 1] === "'") {
+            quoteEnd += 2;
+            continue;
+          }
+          closed = true;
+          quoteEnd += 1;
+          break;
+        }
+        quoteEnd += 1;
+      }
+      if (closed && source[quoteEnd] === '!') {
+        const tail = matchBody(source, quoteEnd + 1);
+        if (tail !== null) {
+          cursor = tail;
+          continue;
+        }
+      }
+    }
+    // 右端是外部工作簿：[Book2.xlsx]Sheet2!B2 或 [Book2.xlsx]!B2
+    if (source[cursor + 1] === '[') {
+      const close = bracketEnd(source, cursor + 1);
+      if (close !== null) {
+        if (source[close] === '!') {
+          const tail = matchBody(source, close + 1);
+          if (tail !== null) {
+            cursor = tail;
+            continue;
+          }
+        }
+        const insideEnd = readWord(source, close);
+        if (insideEnd > close && source[insideEnd] === '!') {
+          const tail = matchBody(source, insideEnd + 1);
+          if (tail !== null) {
+            cursor = tail;
+            continue;
+          }
+        }
+      }
+    }
+    return cursor;
+  }
+}
+
 /** 从 [ 起找到配对的 ]，支持 Excel 结构化引用的嵌套方括号 */
 function bracketEnd(source: string, start: number): number | null {
   let depth = 0;
@@ -156,7 +239,8 @@ function matchReference(source: string, start: number): ReferenceMatch | null {
     if (bodyEnd === null) {
       return null;
     }
-    return { end: bodyEnd, text: source.slice(start, bodyEnd) };
+    const end = extendChain(source, bodyEnd);
+    return { end, text: source.slice(start, end) };
   }
 
   // [Book1.xlsx]Sheet1!A1 或 [@金额] / [金额]
@@ -168,14 +252,16 @@ function matchReference(source: string, start: number): ReferenceMatch | null {
     if (source[close] === '!') {
       const bodyEnd = matchBody(source, close + 1);
       if (bodyEnd !== null) {
-        return { end: bodyEnd, text: source.slice(start, bodyEnd) };
+        const end = extendChain(source, bodyEnd);
+        return { end, text: source.slice(start, end) };
       }
     }
     const sheetEnd = readWord(source, close);
     if (sheetEnd > close && source[sheetEnd] === '!') {
       const bodyEnd = matchBody(source, sheetEnd + 1);
       if (bodyEnd !== null) {
-        return { end: bodyEnd, text: source.slice(start, bodyEnd) };
+        const end = extendChain(source, bodyEnd);
+        return { end, text: source.slice(start, end) };
       }
     }
     return { end: close, text: source.slice(start, close) };
@@ -192,7 +278,7 @@ function matchReference(source: string, start: number): ReferenceMatch | null {
   // 普通引用 A1 / A:A / A1:B2 / $A$1
   const plain = matchBody(source, start);
   if (plain !== null && (WORD_START.test(first) || first === '$')) {
-    let end = plain;
+    let end = extendChain(source, plain);
     if (source[end] === '#') {
       end += 1;
     }
@@ -224,7 +310,8 @@ function matchReference(source: string, start: number): ReferenceMatch | null {
     if (bodyEnd === null) {
       return null;
     }
-    return { end: bodyEnd, text: source.slice(start, bodyEnd) };
+    const end = extendChain(source, bodyEnd);
+    return { end, text: source.slice(start, end) };
   }
 
   // Sheet1:Sheet3!A1：冒号在 ! 之前，归 3D 引用
@@ -236,7 +323,8 @@ function matchReference(source: string, start: number): ReferenceMatch | null {
       if (bodyEnd === null) {
         return null;
       }
-      return { end: bodyEnd, text: source.slice(start, bodyEnd) };
+      const end = extendChain(source, bodyEnd);
+      return { end, text: source.slice(start, end) };
     }
   }
 

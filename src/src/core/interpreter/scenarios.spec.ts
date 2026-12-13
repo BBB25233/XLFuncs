@@ -300,18 +300,26 @@ describe('XLParser 语法清单对照（T5）', () => {
   });
 
   // 已知差距：XLParser 语法里有、我们暂不支持。按当前实际行为记录，不改期望凑绿。
-  it('已知差距：数组公式 {=…} 被入口校验拦下（E001）', async () => {
-    expect(await maxLevel('{=SUM(A1:A3)}')).toBe('error');
+  it('数组公式 {=…}：按输入形态放行，只给 W417', async () => {
+    expect(await maxLevel('{=SUM(A1:A3)}')).toBe('warning');
     const codes = (await analyzeFormula('{=SUM(A1:A3)}')).diagnostics.map((item) => item.code);
-    expect(codes).toContain('E001');
+    expect(codes).toContain('W417');
+    expect(codes).not.toContain('E001');
   });
 
-  it('已知差距：#SPILL! 尚未纳入错误值表（仍报 E102）', async () => {
-    expect(await maxLevel('=#SPILL!')).toBe('error');
-    expect(parseWithDiagnostics('=#SPILL!').diagnostics.map((item) => item.code)).toContain('E102');
+  it('新错误值：#SPILL! 已是合法字面量，只给 W415', async () => {
+    expect(await maxLevel('=#SPILL!')).toBe('warning');
+    const codes = (await analyzeFormula('=#SPILL!')).diagnostics.map((item) => item.code);
+    expect(codes).toContain('W415');
+    expect(codes).not.toContain('E102');
   });
 
-  it('已知差距：跨表两端各带表名的区域（Sheet1!A1:Sheet2!B2）仍报 E102', async () => {
-    expect(await maxLevel('=SUM(Sheet1!A1:Sheet2!B2)')).toBe('error');
+  it('跨表两端带表名：出解释 + W418，不再报 E102', async () => {
+    expect(await maxLevel('=SUM(Sheet1!A1:Sheet2!B2)')).toBe('warning');
+    const codes = (await analyzeFormula('=SUM(Sheet1!A1:Sheet2!B2)')).diagnostics.map(
+      (item) => item.code,
+    );
+    expect(codes).toContain('W418');
+    expect(codes).not.toContain('E102');
   });
 });

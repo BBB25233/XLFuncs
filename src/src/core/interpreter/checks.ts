@@ -14,7 +14,15 @@ const ERROR_VALUE_CAUSE: Record<ErrorValueCode, string> = {
   NAME: '名称或函数名不存在',
   NUM: '数值超出可表示范围',
   NA: '找不到匹配值',
-  GETTING_DATA: '外部数据还没取回来',
+  GETTING_DATA: '数据还没取回来',
+  SPILL: '溢出区域被其他内容挡住',
+  CALC: '计算引擎报错，例如空数组或循环引用',
+  FIELD: '引用的字段不存在',
+  BLOCKED: '链接被阻止，内容暂时读不到',
+  UNKNOWN: '遇到未知的数据类型',
+  CONNECT: '数据源连接失败',
+  BUSY: '数据暂时不可用，稍后重试',
+  PYTHON: 'Python 计算出错',
 };
 
 export interface SemanticCheckOptions {

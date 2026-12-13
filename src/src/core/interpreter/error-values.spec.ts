@@ -23,6 +23,14 @@ describe('T1 错误值 token 化', () => {
     ['#NUM!', '=#NUM!', 'NUM'],
     ['#N/A', '=#N/A', 'NA'],
     ['#GETTING_DATA', '=#GETTING_DATA', 'GETTING_DATA'],
+    ['#SPILL!', '=#SPILL!', 'SPILL'],
+    ['#CALC!', '=#CALC!', 'CALC'],
+    ['#FIELD!', '=#FIELD!', 'FIELD'],
+    ['#BLOCKED!', '=#BLOCKED!', 'BLOCKED'],
+    ['#UNKNOWN!', '=#UNKNOWN!', 'UNKNOWN'],
+    ['#CONNECT!', '=#CONNECT!', 'CONNECT'],
+    ['#BUSY!', '=#BUSY!', 'BUSY'],
+    ['#PYTHON!', '=#PYTHON!', 'PYTHON'],
   ];
 
   it.each(VALUES)('%s 识别为合法字面量，不再报 E102', (_label, formula, code) => {
@@ -52,6 +60,13 @@ describe('T1 错误值 token 化', () => {
     expect(outcome.diagnostics.filter((item) => item.severity === 'error')).toEqual([]);
     expect(outcome.result).not.toBeNull();
     expect(outcome.diagnostics.filter((item) => item.code === 'W415')).toHaveLength(1);
+  });
+
+  it('新错误值参与运算：#SPILL! 只给 1 条 W415，不再报 E102', async () => {
+    const outcome = await analyzeFormula('=A1+#SPILL!');
+    expect(outcome.diagnostics.map((item) => item.code)).toEqual(['W415']);
+    expect(outcome.diagnostics[0].message).toContain('溢出区域');
+    expect(outcome.result).not.toBeNull();
   });
 
   it('=IFERROR(A1,#N/A) 没有 error，只有一条 W415', async () => {

@@ -129,6 +129,26 @@ export interface ParseResult {
  * 宽容解析：词法 + 语法错误都收集到 diagnostics，尽量产出可用的 AST。
  * 供诊断链路使用；需要「出错即抛」的调用方请用 parseFormula。
  */
+/** 字符串之外是否出现 `|`：这是 DDE 公式的分隔符，本轮不支持 */
+function findUnsupportedPipe(source: string): number {
+  let inString = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (char === '"') {
+      if (inString && source[index + 1] === '"') {
+        index += 1;
+        continue;
+      }
+      inString = !inString;
+      continue;
+    }
+    if (!inString && char === '|') {
+      return index;
+    }
+  }
+  return -1;
+}
+
 export function parseWithDiagnostics(source: string): ParseResult {
   const trimmed = source.trim();
 
@@ -136,10 +156,40 @@ export function parseWithDiagnostics(source: string): ParseResult {
     return { ast: null, diagnostics: [createDiagnostic('E002', { start: 0 })] };
   }
 
+  // DDE 公式（Excel|Sheet1!R1C1）：只报 1 条，不再把 | 两侧拆成名称去误报 E402
+  const pipe = findUnsupportedPipe(source);
+  if (pipe >= 0) {
+    return {
+      ast: null,
+      diagnostics: [
+        createDiagnostic('E210', {
+          start: pipe,
+          end: pipe + 1,
+          message: '暂不支持 DDE 公式（Excel|表名!R1C1 这类写法），只能解释普通引用与函数',
+        }),
+      ],
+    };
+  }
+
+  // 数组公式的输入形态 {= ... }：Excel 中文版 CSE 写法，文件里实际不存外层花括号。
+  // 剥壳不用 slice，把 { 与 } 各换成一个空格，长度与下标完全不变。
+  const arrayWrapper =
+    trimmed.length > 1 && trimmed.startsWith('{') && (trimmed[1] === '=' || trimmed[1] === '＝');
+  const arrayClosed = arrayWrapper && trimmed.endsWith('}');
+
   // 允许带前导 `=` 或全角 `＝`；用一个空格占位，保证所有节点的字符区间仍对应原始输入。
-  const fullWidthEquals = trimmed.startsWith('＝');
-  const normalized =
-    trimmed.startsWith('=') || fullWidthEquals ? ` ${trimmed.slice(1)}` : trimmed;
+  const fullWidthEquals = trimmed.startsWith('＝') || (arrayWrapper && trimmed[1] === '＝');
+  let normalized = trimmed;
+  if (arrayWrapper) {
+    normalized = ` ${normalized.slice(1)}`;
+    if (arrayClosed) {
+      normalized = `${normalized.slice(0, -1)} `;
+    }
+    // 内层的 = 也要换成空格，否则会被当成比较运算符
+    normalized = `${normalized.slice(0, 1)} ${normalized.slice(2)}`;
+  } else if (trimmed.startsWith('=') || fullWidthEquals) {
+    normalized = ` ${trimmed.slice(1)}`;
+  }
   const illegalNewline = findIllegalNewline(normalized);
   if (illegalNewline !== null) {
     return {
@@ -166,14 +216,36 @@ export function parseWithDiagnostics(source: string): ParseResult {
   }
 
   if (fullWidthEquals) {
+    const at = arrayWrapper ? 1 : 0;
     diagnostics.push(
       createDiagnostic('W405', {
-        start: 0,
-        end: 1,
+        start: at,
+        end: at + 1,
         message: '这里用了全角符号「＝」，Excel 不接受；点这里换成半角「=」',
-        fix: { label: '改成 =', start: 0, end: 1, text: '=' },
+        fix: { label: '改成 =', start: at, end: at + 1, text: '=' },
       }),
     );
+  }
+
+  if (arrayWrapper) {
+    diagnostics.push(createDiagnostic('W417', { start: 0, end: 1 }));
+    // 只有「整条都没有右花括号」才补 E207；花括号后面还跟着别的内容属于 E205
+    if (!arrayClosed && trimmed.indexOf('}', 1) < 0) {
+      const at = Math.max(0, normalized.length - 1);
+      diagnostics.push(
+        createDiagnostic('E207', {
+          start: at,
+          end: normalized.length,
+          message: '数组公式缺少右花括号「}」',
+          fix: {
+            label: '补上 }',
+            start: normalized.length,
+            end: normalized.length,
+            text: '}',
+          },
+        }),
+      );
+    }
   }
   let position = 0;
 
@@ -433,7 +505,30 @@ export function parseWithDiagnostics(source: string): ParseResult {
       };
       if (parts !== null) {
         node.parts = parts;
-        if (parts.invalid !== undefined) {
+        if (parts.invalid === 'range-op') {
+          const firstColon = token.text.indexOf(':');
+          const lastColon = token.text.lastIndexOf(':');
+          const suggestion =
+            firstColon > 0 && lastColon > firstColon
+              ? `${token.text.slice(0, firstColon)}:${token.text.slice(lastColon + 1)}`
+              : undefined;
+          push(
+            createDiagnostic('E209', {
+              start: token.start,
+              end: token.end,
+              message: `区域运算符「:」不能连用；写成 ${suggestion ?? 'A1:B2'} 这样两段`,
+              fix:
+                suggestion === undefined
+                  ? undefined
+                  : {
+                      label: `改成 ${suggestion}`,
+                      start: token.start,
+                      end: token.end,
+                      text: suggestion,
+                    },
+            }),
+          );
+        } else if (parts.invalid !== undefined) {
           push(
             createDiagnostic('E401', {
               start: token.start,
@@ -442,6 +537,15 @@ export function parseWithDiagnostics(source: string): ParseResult {
                 parts.invalid === 'column'
                   ? `列号超出 Excel 上限（最大 XFD，共 16384 列）：「${token.text}」`
                   : `行号超出 Excel 范围（1–1048576）：「${token.text}」`,
+            }),
+          );
+        }
+        if (parts.toSheet !== undefined && parts.invalid === undefined) {
+          push(
+            createDiagnostic('W418', {
+              start: token.start,
+              end: token.end,
+              message: `区域两端各带表名（${parts.sheet ?? ''}!…:${parts.toSheet}!…）；Excel 按两端所属表解释，这里仅解释结构不参与试算`,
             }),
           );
         }

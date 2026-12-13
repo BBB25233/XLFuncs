@@ -56,6 +56,8 @@ export const DIAGNOSTIC_CODES = {
   E206: { severity: 'error', title: '数组常量的每行列数要一致' },
   E207: { severity: 'error', title: '单引号表名或字符串没有闭合' },
   E208: { severity: 'error', title: '名称或引用中间不能换行' },
+  E209: { severity: 'error', title: '区域运算符连用' },
+  E210: { severity: 'error', title: '暂不支持 DDE 公式' },
 
   W301: { severity: 'warning', title: '参数超过该函数的上限' },
   W401: { severity: 'warning', title: '省略第 4 个参数会按近似匹配处理' },
@@ -71,6 +73,8 @@ export const DIAGNOSTIC_CODES = {
   W414: { severity: 'warning', title: '这里省略了一个参数，Excel 按空值处理' },
   W415: { severity: 'warning', title: '公式引用了错误值' },
   W416: { severity: 'warning', title: '看起来像引用，但超出 Excel 范围' },
+  W417: { severity: 'warning', title: '数组公式的输入形态，文件里实际不存外层花括号' },
+  W418: { severity: 'warning', title: '区域两端各带表名，仅解释结构' },
 } as const satisfies Record<string, CodeMeta>;
 
 export type DiagnosticCode = keyof typeof DIAGNOSTIC_CODES;

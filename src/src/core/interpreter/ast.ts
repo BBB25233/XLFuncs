@@ -39,11 +39,13 @@ export interface RefParts {
   spill?: boolean;
   /** @A1 隐式交集 */
   implicit?: boolean;
-  /** 行列越界：Excel 最大 XFD1048576；越界时仍保留原文，供诊断说明 */
-  invalid?: 'column' | 'row';
+  /** 引用问题：行列越界、或区域运算符连用 */
+  invalid?: 'column' | 'row' | 'range-op';
+  /** 跨表区域右端的表名：Sheet1!A1:Sheet2!B2 里的 Sheet2 */
+  toSheet?: string;
 }
 
-/** Excel 的 8 个错误值字面量；与溢出运算符 A1# 的 # 是两回事 */
+/** Excel 的错误值字面量；与溢出运算符 A1# 的 # 是两回事 */
 export type ErrorValueCode =
   | 'NULL'
   | 'DIV0'
@@ -52,7 +54,15 @@ export type ErrorValueCode =
   | 'NAME'
   | 'NUM'
   | 'NA'
-  | 'GETTING_DATA';
+  | 'GETTING_DATA'
+  | 'SPILL'
+  | 'CALC'
+  | 'FIELD'
+  | 'BLOCKED'
+  | 'UNKNOWN'
+  | 'CONNECT'
+  | 'BUSY'
+  | 'PYTHON';
 
 export type AstNode =
   | ({ kind: 'number'; value: number } & SourceRange)

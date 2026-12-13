@@ -16,6 +16,15 @@ function stripDollar(text: string): string {
   return text.replace(/\$/g, '');
 }
 
+/** 去掉表名两侧的单引号，并把内部 '' 还原成一个 ' */
+function unquoteSheet(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1).replace(/''/g, "'");
+  }
+  return trimmed;
+}
+
 /** 列字母 → 序号，A=1、XFD=16384；超出即越界 */
 function columnIndex(letters: string): number {
   let index = 0;
@@ -178,10 +187,42 @@ export function parseReference(text: string): RefParts | null {
     base.implicit = true;
   }
 
+  // 跨表区域右端自带表名：Sheet1!A1:Sheet2!B2（左表已在上面剥掉，这里是 A1:Sheet2!B2）
+  // 必须放在结构化引用判断之前：右端可能是 [Book2.xlsx]Sheet2!B2，那个 [ 不是表名
+  const colon = body.indexOf(':');
+  if (colon > 0) {
+    const right = body.slice(colon + 1);
+    const bang = right.indexOf('!');
+    if (bang > 0) {
+      const toSheet = unquoteSheet(right.slice(0, bang));
+      const toBody = right.slice(bang + 1).trim();
+      const fromBody = body.slice(0, colon).trim();
+      // 右段自己又是一条连用区域（Sheet1!A1:Sheet2!B2:C3）：按连用处理
+      if (toBody.includes(':')) {
+        return { ...base, kind: 'cell', from: fromBody, to: toBody, toSheet, invalid: 'range-op' };
+      }
+      const invalid = validateCell(fromBody) ?? validateCell(toBody);
+      const parts: RefParts = { ...base, kind: 'cell', from: fromBody, to: toBody, toSheet };
+      if (invalid !== null) {
+        parts.invalid = invalid;
+      }
+      return parts;
+    }
+  }
+
   const bracket = body.indexOf('[');
   if (bracket >= 0) {
     const tableName = body.slice(0, bracket).trim();
     return { ...base, ...structuredParts(body, tableName) };
+  }
+
+  // 区域运算符连用：A1:B2:C3（Excel 也不接受）
+  const segments = body.split(':');
+  if (segments.length > 2) {
+    const from = segments[0].trim();
+    const to = segments[segments.length - 1].trim();
+    const parts: RefParts = { ...base, kind: 'cell', from, to, invalid: 'range-op' };
+    return parts;
   }
 
   if (ROW_RE.test(body)) {
