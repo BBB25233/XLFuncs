@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 
-const dir = 'E:/AI_Cache/Workbuddy/XLFuncs-release/src/src/data/samples';
+const dir = 'D:/AI_Cache/WorkBuddy/Excel开发/XLFuncs-release/src/src/data/samples';
 const files = fs.readdirSync(dir).filter((f) => f.endsWith('.ts'));
 
 const rows = [];

@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$root = 'E:\AI_Cache\Workbuddy\4-excel\v2'
+$root = 'D:\AI_Cache\WorkBuddy\Excel开发\v2'
 $items = (Get-Content -Raw -LiteralPath "$root\.tmp\fin-candidates.json" | ConvertFrom-Json).items
 $xl = New-Object -ComObject Excel.Application
 $xl.Visible = $false
